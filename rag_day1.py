@@ -46,8 +46,11 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 CHUNK_SIZE = 1000      # 글자 수
 CHUNK_OVERLAP = 150
 TOP_K = 5
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 
+MAX_PER_PAPER = 1      # 한 논문에서 가져올 최대 청크 수 (0이면 제한 없음)
+CANDIDATE_MULT = 4     # 제한 때문에 모자라지 않게 후보를 TOP_K의 몇 배로 뽑을지
+
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 
 # ---------- 1. 로드 ----------
 def load_metadata():
@@ -170,13 +173,31 @@ def ingest():
 
 
 # ---------- 5. 검색 ----------
-def retrieve(question, k=TOP_K):
+def retrieve(question, k=TOP_K, max_per_paper=MAX_PER_PAPER):
+    """유사도 순으로 후보를 넉넉히 뽑은 뒤, 논문당 max_per_paper개까지만 남겨 k개를 고른다."""
     col = get_collection()
-    res = col.query(query_embeddings=embed([question], is_query=True), n_results=k)
-    return [
+    n_candidates = k * CANDIDATE_MULT if max_per_paper else k
+    res = col.query(
+        query_embeddings=embed([question], is_query=True),
+        n_results=min(n_candidates, col.count()),
+    )
+    candidates = [
         {"text": d, "meta": m, "score": 1 - dist}
         for d, m, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])
     ]
+    if not max_per_paper:
+        return candidates[:k]
+
+    picked, per_paper = [], {}
+    for c in candidates:  # 이미 유사도 높은 순
+        title = c["meta"].get("title", "")
+        if per_paper.get(title, 0) >= max_per_paper:
+            continue
+        per_paper[title] = per_paper.get(title, 0) + 1
+        picked.append(c)
+        if len(picked) == k:
+            break
+    return picked
 
 
 # ---------- 6. 생성 ----------
