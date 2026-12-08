@@ -1,0 +1,9 @@
+# chromadb는 PC에서 DB를 만들 때 쓴 버전과 맞춰야 함
+# PowerShell에서 `pip show chromadb` 로 확인한 버전을 아래 == 뒤에 적기
+chromadb==1.5.9
+sentence-transformers
+pymupdf
+openai
+python-dotenv
+fastapi
+uvicorn[standard]
